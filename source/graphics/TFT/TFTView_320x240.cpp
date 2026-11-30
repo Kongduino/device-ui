@@ -25,6 +25,7 @@
 #include "input/DiacriticRotation.h"
 #include "input/InputDriver.h"
 #include "input/KeypadReleaseGuard.h"
+#include "graphics/common/KeyboardLayouts.h"
 #include "input/policy/InputContextState.h"
 #include "input/policy/UICommandDispatcher.h"
 #include "lv_i18n.h"
@@ -1498,6 +1499,7 @@ void TFTView_320x240::ui_events_init(void)
     lv_obj_add_event_cb(objects.alert_panel, this->ui_event_AlertButton, LV_EVENT_CLICKED, NULL);
 
     // keyboard
+    KeyboardLayouts::init(objects.keyboard);
     lv_obj_add_event_cb(objects.keyboard, ui_event_Keyboard, LV_EVENT_CLICKED, this);
     lv_obj_add_event_cb(objects.keyboard, kbdRememberSelection, (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), NULL);
     lv_obj_add_event_cb(objects.keyboard, ui_event_Keyboard, LV_EVENT_KEY, this);
@@ -2838,36 +2840,19 @@ void TFTView_320x240::ui_event_Keyboard(lv_event_t *e)
     if (event_code == LV_EVENT_CLICKED) {
         lv_obj_t *kb = lv_event_get_target_obj(e);
         uint32_t btn_id = lv_keyboard_get_selected_button(kb);
-
-        switch (btn_id) {
-        case 22: { // enter (filtered out by one-liner text input area, so we replace it)
-            // lv_obj_t *ta = lv_keyboard_get_textarea(kb);
-            // lv_textarea_add_char(ta, ' ');
-            // lv_textarea_add_char(ta, CR_REPLACEMENT);
-            break;
-        }
-        case 35: { // keyboard
+        // by text: the layouts (KeyboardLayouts) put these keys at different places
+        const char *txt = btn_id == LV_BUTTONMATRIX_BUTTON_NONE ? nullptr : lv_keyboard_get_button_text(kb, btn_id);
+        if (!txt)
+            return;
+        if (strcmp(txt, LV_SYMBOL_KEYBOARD) == 0) {
             lv_keyboard_set_popovers(objects.keyboard, !lv_keyboard_get_popovers(kb));
-            break;
-        }
-        case 36: { // left
-            break;
-        }
-        case 38: { // right
-            break;
-        }
-        case 39: { // checkmark
+        } else if (strcmp(txt, LV_SYMBOL_OK) == 0) {
             if (THIS->activePanel == objects.messages_panel) {
                 THIS->hideKeyboard(objects.messages_panel);
             } else {
                 lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
             }
             lv_group_focus_obj(objects.message_input_area);
-            break;
-        }
-        default:
-            break;
-            // const char *txt = lv_keyboard_get_button_text(kb, btn_id);
         }
     } else if (event_code == LV_EVENT_KEY) {
         const void *param = lv_event_get_param(e);
