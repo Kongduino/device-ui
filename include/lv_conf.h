@@ -1009,6 +1009,10 @@
 
 #endif /*LV_TXT_LINE_BREAK_LONG_LEN > 0*/
 
+/** Japanese and Chinese line breaking rules (kinsoku): a line never starts with a closing bracket, punctuation, a
+ *  small kana or the long vowel mark, and never ends with an opening bracket (LVGL fork, branch cjk-kinsoku) */
+#define LV_TXT_CJK_KINSOKU 1
+
 /** Text recoloring control character */
 #define LV_TXT_COLOR_CMD "#"
 
