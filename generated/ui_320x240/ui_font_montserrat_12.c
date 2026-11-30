@@ -18436,6 +18436,8 @@ static lv_font_fmt_txt_dsc_t font_dsc = {
  *  PUBLIC FONT
  *----------------*/
 
+#include "graphics/common/FontPackFont.h"
+
 /*Initialize a public general font descriptor*/
 #if LVGL_VERSION_MAJOR >= 8
 const lv_font_t ui_font_montserrat_12 = {
@@ -18455,7 +18457,7 @@ lv_font_t ui_font_montserrat_12 = {
 #endif
     .dsc = &font_dsc,          /*The custom font data. Will be accessed by `get_glyph_bitmap/dsc` */
 #if LV_VERSION_CHECK(8, 2, 0) || LVGL_VERSION_MAJOR >= 9
-    .fallback = NULL,
+    .fallback = &fontpack_font_12, /* font packs: the characters this font doesn't have */
 #endif
     .user_data = NULL,
 };
