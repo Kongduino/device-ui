@@ -13,6 +13,9 @@ class KeyboardLayouts
     /// Once, after the keyboard is created: its maps, its font, and its key handler (in place of LVGL's)
     static void init(lv_obj_t *keyboard);
 
+    /// A text area a physical keyboard types into: in the Korean layout its letters are composed too (2-set)
+    static void attachTextArea(lv_obj_t *area);
+
     /// The text of the language key in every layout, so other handlers can tell it apart
     static bool isLanguageKey(const char *text);
 };

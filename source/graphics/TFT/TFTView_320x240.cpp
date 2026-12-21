@@ -1500,6 +1500,10 @@ void TFTView_320x240::ui_events_init(void)
 
     // keyboard
     KeyboardLayouts::init(objects.keyboard);
+    // where a physical keyboard types Korean too, once the on-screen keyboard's language key has chosen it
+    for (lv_obj_t *area : {objects.message_input_area, objects.settings_user_long_textarea, objects.setup_user_long_textarea,
+                           objects.nodes_filter_name_area, objects.nodes_hl_name_area})
+        KeyboardLayouts::attachTextArea(area);
     lv_obj_add_event_cb(objects.keyboard, ui_event_Keyboard, LV_EVENT_CLICKED, this);
     lv_obj_add_event_cb(objects.keyboard, kbdRememberSelection, (lv_event_code_t)(LV_EVENT_KEY | LV_EVENT_PREPROCESS), NULL);
     lv_obj_add_event_cb(objects.keyboard, ui_event_Keyboard, LV_EVENT_KEY, this);

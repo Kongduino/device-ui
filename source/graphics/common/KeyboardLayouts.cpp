@@ -1,6 +1,7 @@
 #include "graphics/common/KeyboardLayouts.h"
 #include "graphics/common/FontPackFont.h"
 #include "graphics/common/Hangul2.h"
+#include "input/DiacriticRotation.h"
 #include <cstring>
 
 extern "C" const lv_font_t ui_font_montserrat_16;
@@ -169,6 +170,138 @@ void updateComposition(lv_obj_t *area, bool replace, uint32_t finished)
     composeLength = strlen(lv_textarea_get_text(area));
 }
 
+// Types a letter into the syllable being composed, or starts a new one when the text area changed meanwhile
+void typeJamo(lv_obj_t *area, uint32_t cp)
+{
+    const bool inPlace = compositionInPlace(area);
+    if (!inPlace)
+        hangul2_init(&hangul);
+    uint32_t finished;
+    hangul2_press(&hangul, cp, &finished);
+    updateComposition(area, inPlace, finished);
+}
+
+// A physical keyboard's letters in 2-set (두벌식), as printed on Korean keyboards: a..z, then A..Z (Shift), which only
+// differ for the five tense consonants and ㅒ ㅖ
+const uint16_t dubeolLower[26] = {0x3141, 0x3160, 0x314A, 0x3147, 0x3137, 0x3139, 0x314E, 0x3157, 0x3151,
+                                  0x3153, 0x314F, 0x3163, 0x3161, 0x315C, 0x3150, 0x3154, 0x3142, 0x3131,
+                                  0x3134, 0x3145, 0x3155, 0x314D, 0x3148, 0x314C, 0x315B, 0x314B};
+const uint16_t dubeolUpper[26] = {0x3141, 0x3160, 0x314A, 0x3147, 0x3138, 0x3139, 0x314E, 0x3157, 0x3151,
+                                  0x3153, 0x314F, 0x3163, 0x3161, 0x315C, 0x3152, 0x3156, 0x3143, 0x3132,
+                                  0x3134, 0x3146, 0x3155, 0x314D, 0x3149, 0x314C, 0x315B, 0x314B};
+
+// A physical keyboard's key in the Korean layout: its letters are composed like the on-screen ones, and backspace takes
+// a letter out of the syllable. False for anything else
+bool koreanKey(lv_obj_t *area, uint32_t key)
+{
+    if (language != KOREAN)
+        return false;
+    if (key >= 'a' && key <= 'z') {
+        typeJamo(area, dubeolLower[key - 'a']);
+    } else if (key >= 'A' && key <= 'Z') {
+        typeJamo(area, dubeolUpper[key - 'A']);
+    } else if (key == LV_KEY_BACKSPACE && compositionInPlace(area)) {
+        hangul2_backspace(&hangul);
+        updateComposition(area, true, 0);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+lv_obj_t *theKeyboard = nullptr;
+
+// The language just chosen, shown for a moment over the screen: with the on-screen keyboard hidden, nothing else says so
+lv_obj_t *languageLabel = nullptr;
+lv_timer_t *languageTimer = nullptr;
+
+void showLanguage()
+{
+    if (!languageLabel) {
+        languageLabel = lv_label_create(lv_layer_top());
+        lv_obj_set_style_text_font(languageLabel, &keyFont, 0);
+        lv_obj_set_style_text_color(languageLabel, lv_color_white(), 0);
+        lv_obj_set_style_bg_color(languageLabel, lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(languageLabel, LV_OPA_80, 0);
+        lv_obj_set_style_pad_hor(languageLabel, 16, 0);
+        lv_obj_set_style_pad_ver(languageLabel, 8, 0);
+        lv_obj_set_style_radius(languageLabel, 8, 0);
+        lv_obj_center(languageLabel);
+    }
+    lv_label_set_text(languageLabel, language == KOREAN ? LANG_KO : language == CYRILLIC ? LANG_RU : LANG_EN);
+    lv_obj_set_hidden(languageLabel, false);
+    if (!languageTimer) {
+        languageTimer = lv_timer_create(
+            [](lv_timer_t *t) {
+                lv_obj_set_hidden(languageLabel, true);
+                lv_timer_pause(t);
+            },
+            1000, nullptr);
+    }
+    lv_timer_reset(languageTimer);
+    lv_timer_resume(languageTimer);
+}
+
+// The on-screen language key cycles through every layout. A physical keyboard has only Latin and Korean (its letter keys
+// can't hold the 33 Cyrillic letters), so its switch goes back and forth between those two
+void switchLanguage(bool physical)
+{
+    endComposition();
+    if (physical) {
+        language = language == KOREAN || !koreanAvailable() ? LATIN : KOREAN;
+    } else {
+        do
+            language = static_cast<Language>((language + 1) % LANGUAGE_COUNT);
+        while (language == KOREAN && !koreanAvailable());
+    }
+    if (theKeyboard)
+        lv_keyboard_set_mode(theKeyboard, lowerMode());
+    if (physical)
+        showLanguage();
+}
+
+// The accent key, where there's no letter to accent (DiacriticRotation): the physical keyboard's language switch
+void onIdleAccentKey(lv_obj_t *)
+{
+    switchLanguage(true);
+}
+
+// A physical keyboard's keys reach the focused text area as LV_EVENT_KEY, before its own handler inserts them. Anything
+// koreanKey doesn't take (a space, an arrow, Enter) goes on to that handler, and ends the syllable
+void onAreaKey(lv_event_t *e)
+{
+    lv_obj_t *area = static_cast<lv_obj_t *>(lv_event_get_current_target(e));
+    const uint32_t *param = static_cast<const uint32_t *>(lv_event_get_param(e));
+    if (area && param && koreanKey(area, *param))
+        lv_event_stop_processing(e);
+}
+
+// While the on-screen keyboard is shown it has the focus, and the physical keyboard's keys reach it instead of the text
+// area, where its handler drops them: the characters and backspace go to its text area, the accent key accents or
+// switches the language, the arrows and Enter still move over its keys
+void onKeyboardKey(lv_event_t *e)
+{
+    lv_obj_t *kb = static_cast<lv_obj_t *>(lv_event_get_current_target(e));
+    const uint32_t *param = static_cast<const uint32_t *>(lv_event_get_param(e));
+    lv_obj_t *area = kb ? lv_keyboard_get_textarea(kb) : nullptr;
+    if (!area || !param)
+        return;
+    const uint32_t key = *param;
+    if (koreanKey(area, key)) {
+        // composed
+    } else if (key == LV_KEY_CUSTOM_DIACRITIC) {
+        if (!DiacriticRotation::rotatePreviousCharacter(area))
+            switchLanguage(true);
+    } else if (key >= 0x20 && key < 0x7F) {
+        lv_textarea_add_char(area, key);
+    } else if (key == LV_KEY_BACKSPACE) {
+        lv_textarea_delete_char(area);
+    } else {
+        return;
+    }
+    lv_event_stop_processing(e);
+}
+
 void onKey(lv_event_t *e)
 {
     lv_obj_t *kb = static_cast<lv_obj_t *>(lv_event_get_current_target(e));
@@ -181,11 +314,7 @@ void onKey(lv_event_t *e)
     lv_obj_t *area = lv_keyboard_get_textarea(kb);
 
     if (KeyboardLayouts::isLanguageKey(text)) {
-        endComposition();
-        do
-            language = static_cast<Language>((language + 1) % LANGUAGE_COUNT);
-        while (language == KOREAN && !koreanAvailable());
-        lv_keyboard_set_mode(kb, lowerMode());
+        switchLanguage(false);
         return;
     }
     if (!strcmp(text, "abc") || !strcmp(text, RU_LOWER) || !strcmp(text, KO_UNSHIFT)) {
@@ -201,12 +330,7 @@ void onKey(lv_event_t *e)
     if (area && (mode == KOREAN_LOWER || mode == KOREAN_SHIFT)) {
         const uint32_t cp = decodeUtf8(text);
         if (hangul2_is_jamo(cp)) {
-            const bool inPlace = compositionInPlace(area);
-            if (!inPlace)
-                hangul2_init(&hangul);
-            uint32_t finished;
-            hangul2_press(&hangul, cp, &finished);
-            updateComposition(area, inPlace, finished);
+            typeJamo(area, cp);
             if (mode == KOREAN_SHIFT)
                 lv_keyboard_set_mode(kb, KOREAN_LOWER); // one letter, as on a phone
             return;
@@ -245,6 +369,15 @@ void KeyboardLayouts::init(lv_obj_t *keyboard)
     lv_keyboard_set_mode(keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
 
     hangul2_init(&hangul);
+    theKeyboard = keyboard;
+    DiacriticRotation::setIdleHandler(onIdleAccentKey);
     lv_obj_remove_event_cb(keyboard, lv_keyboard_def_event_cb);
     lv_obj_add_event_cb(keyboard, onKey, LV_EVENT_VALUE_CHANGED, nullptr);
+    lv_obj_add_event_cb(keyboard, onKeyboardKey, static_cast<lv_event_code_t>(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
+}
+
+void KeyboardLayouts::attachTextArea(lv_obj_t *area)
+{
+    if (area)
+        lv_obj_add_event_cb(area, onAreaKey, static_cast<lv_event_code_t>(LV_EVENT_KEY | LV_EVENT_PREPROCESS), nullptr);
 }

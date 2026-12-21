@@ -43,26 +43,35 @@ const char *nextCharacter(const char *text)
     return text;
 }
 
+void (*idleHandler)(lv_obj_t *textarea) = nullptr;
+
 void onKey(lv_event_t *event)
 {
     if (lv_event_get_key(event) != LV_KEY_CUSTOM_DIACRITIC)
         return;
     lv_event_stop_processing(event);
-    DiacriticRotation::rotatePreviousCharacter(lv_event_get_current_target_obj(event));
+    lv_obj_t *textarea = lv_event_get_current_target_obj(event);
+    if (!DiacriticRotation::rotatePreviousCharacter(textarea) && idleHandler)
+        idleHandler(textarea);
 }
 } // namespace
 
-void DiacriticRotation::rotatePreviousCharacter(lv_obj_t *textarea)
+void DiacriticRotation::setIdleHandler(void (*handler)(lv_obj_t *textarea))
+{
+    idleHandler = handler;
+}
+
+bool DiacriticRotation::rotatePreviousCharacter(lv_obj_t *textarea)
 {
     const uint32_t cursor = lv_textarea_get_cursor_pos(textarea);
     if (cursor == 0)
-        return;
+        return false;
 
     const char *text = lv_textarea_get_text(textarea);
     const char *previous = text;
     for (uint32_t position = 0; position < cursor; ++position) {
         if (!*text)
-            return;
+            return false;
         previous = text;
         text = nextCharacter(text);
     }
@@ -80,15 +89,16 @@ void DiacriticRotation::rotatePreviousCharacter(lv_obj_t *textarea)
 
                 const char *accepted = lv_textarea_get_accepted_chars(textarea);
                 if (accepted && !std::strstr(accepted, replacement))
-                    return;
+                    return true; // an accented letter, though not one this text area takes
 
                 lv_textarea_delete_char(textarea);
                 lv_textarea_add_text(textarea, replacement);
-                return;
+                return true;
             }
             variant = next;
         }
     }
+    return false;
 }
 
 void DiacriticRotation::attach(lv_obj_t *root)
